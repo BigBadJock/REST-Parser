@@ -50,7 +50,7 @@ Install-Package REST-Parser
 Package reference:
 
 ```xml
-<PackageReference Include="REST-Parser" Version="2.0.0" />
+<PackageReference Include="REST-Parser" Version="2.1.0" />
 ```
 
 ## Quick Start
@@ -168,6 +168,7 @@ Special parameters:
 Case sensitivity:
 
 - Field names are matched case-insensitively against public properties of `T` (`price`, `Price` and `PRICE` all work).
+- Filters and sorting also accept explicit names from Newtonsoft.Json's `[JsonProperty("unit_price")]` or System.Text.Json's `[JsonPropertyName("unit_price")]`. For example, a `Price` property with either attribute supports `unit_price[gt]=10&$sort_by[desc]=unit_price` as well as `Price`. CLR names take precedence. An alias shared by multiple properties throws `REST_InvalidFieldnameException` when used.
 - `$sort_by`, `$page`, and `$pagesize` are matched case-insensitively, and so is the `asc`/`desc` direction.
 - Filter operators are case-sensitive and must be lowercase: `price[gt]=10` works, `price[GT]=10` throws `REST_InvalidOperatorException`.
 
@@ -563,6 +564,7 @@ Console.WriteLine($"Base count: {context.Products.Count()}");
 
 Recent updates:
 
+- `2.1.0` - Explicit JSON property names are supported for filtering and sorting.
 - `2.0.0` - Filtering on `DateTimeOffset`, `long`, `float`, `short`, `byte`, `sbyte`, `ushort`, `uint`, `ulong`, enums, `DateOnly`, `TimeOnly` and `TimeSpan`. OR conditions with `|` and the `[in]` operator. A filter part with no `=` now throws `ArgumentException` (as documented) instead of `REST_InvalidFieldnameException`, and values can no longer contain `|`.
 - `1.4.0` - Bug fixes for value splitting on `=`, nullable handling, culture-invariant parsing, exception accuracy, null-safe collection initialization, and unsupported type detection.
 - `1.3.0` - Upgrade to .NET 10 with code improvements and optimizations.

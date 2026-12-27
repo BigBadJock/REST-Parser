@@ -6,6 +6,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
+using System.Reflection;
+using System.Text.Json.Serialization;
 
 namespace REST_Parser
 {
@@ -27,6 +29,8 @@ namespace REST_Parser
         private const char OR_SEPARATOR = '|';
         private const char IN_SEPARATOR = ',';
         private const string IN_OPERATOR = "in";
+
+        private static readonly Dictionary<string, string> jsonPropertyNames = GetJsonPropertyNames();
 
         private readonly IStringExpressionGenerator<T> stringExpressionGenerator;
         private readonly IIntExpressionGenerator<T> intExpressionGenerator;
@@ -190,6 +194,52 @@ namespace REST_Parser
             return property?.Name;
         }
 
+        private static Dictionary<string, string> GetJsonPropertyNames()
+        {
+            var aliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public;
+            var properties = typeof(T).GetProperties(flags);
+            var clrNames = properties.Select(p => p.Name).Concat(typeof(T).GetFields(flags).Select(f => f.Name))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var property in properties)
+            {
+                if (property.GetMethod?.IsPublic != true || property.GetIndexParameters().Length != 0)
+                    continue;
+
+                foreach (var attribute in property.CustomAttributes)
+                {
+                    // Read the metadata so Newtonsoft.Json stays optional for parser consumers.
+                    if (attribute.AttributeType != typeof(JsonPropertyNameAttribute) &&
+                        attribute.AttributeType.FullName != "Newtonsoft.Json.JsonPropertyAttribute")
+                        continue;
+
+                    string alias = attribute.ConstructorArguments.FirstOrDefault().Value as string;
+                    foreach (var argument in attribute.NamedArguments)
+                    {
+                        if (argument.MemberName == "PropertyName")
+                            alias = argument.TypedValue.Value as string;
+                    }
+
+                    if (string.IsNullOrWhiteSpace(alias) || clrNames.Contains(alias))
+                        continue;
+
+                    // Reject an ambiguous alias only when a query actually uses it.
+                    aliases[alias] = aliases.TryGetValue(alias, out string name) && name != property.Name
+                        ? null : property.Name;
+                }
+            }
+            return aliases;
+        }
+
+        private static string ResolveFieldName(string field)
+        {
+            if (!jsonPropertyNames.TryGetValue(field, out string name))
+                return field;
+
+            return name ?? throw new REST_InvalidFieldnameException(field);
+        }
+
         private bool IsPageCondition(string condition)
         {
             return condition.ToUpper().Contains("$PAGE");
@@ -232,6 +282,7 @@ namespace REST_Parser
 
             parameter = Expression.Parameter(typeof(T), "p");
             GetCondition(condition, out sort, out sortOrder, out field);
+            field = ResolveFieldName(field);
 
             if (string.IsNullOrWhiteSpace(sortOrder))
             {
@@ -291,6 +342,7 @@ namespace REST_Parser
         private Expression ParseCondition(string condition, ParameterExpression parameter, ref int comparisonCount)
         {
             GetCondition(condition, out string field, out string restOperator, out string value);
+            field = ResolveFieldName(field);
 
             if (restOperator != IN_OPERATOR)
             {
